@@ -8,6 +8,15 @@ import random
 import numpy as np
 import setproctitle
 
+
+def reset_random_seeds(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
 if __name__ == '__main__':
     setproctitle.setproctitle('D3U_thread')
 
@@ -256,9 +265,7 @@ if __name__ == '__main__':
 
     print('Using seed:', fix_seed)
 
-    random.seed(fix_seed)
-    torch.manual_seed(fix_seed)
-    np.random.seed(fix_seed)
+    reset_random_seeds(fix_seed)
 
     if args.use_gpu:
         if args.use_multi_gpu:
@@ -331,6 +338,7 @@ if __name__ == '__main__':
                 torch.cuda.reset_peak_memory_stats()
                 torch.cuda.synchronize()
             test_start = time.perf_counter()
+            reset_random_seeds(fix_seed)
             exp.test(setting)
             if args.profile_efficiency and args.use_gpu:
                 torch.cuda.synchronize()
@@ -407,5 +415,6 @@ if __name__ == '__main__':
 
         exp = Exp(args)  # set experiments
         print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
+        reset_random_seeds(fix_seed)
         exp.test(setting, test=1)
         torch.cuda.empty_cache()

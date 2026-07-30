@@ -573,9 +573,6 @@ class Exp_Main(Exp_Basic):
     def train(self, setting):
         train_data, train_loader = self._get_data(flag='train')
         vali_data, vali_loader = self._get_data(flag='val')
-        evaluation_split = getattr(self.args, 'evaluation_split', 'test')
-        test_data, test_loader = self._get_data(flag=evaluation_split)
-        print('Evaluation split: {}'.format(evaluation_split))
 
         path = os.path.join(self.args.checkpoints, setting)
         condition_path=os.path.join(self.args.pretrain_checkpoints, self.args.data)
@@ -714,15 +711,14 @@ class Exp_Main(Exp_Basic):
             train_loss = np.average(train_loss)
             self._update_condition_norm_adapter_on_ordered_val()
             vali_loss= self.vali(vali_data, vali_loader, criterion)
-            test_loss= self.vali(test_data, test_loader, criterion)
 
 
             swav_log = ''
             if train_swav_loss:
                 swav_log = ' SwAV Loss: {0:.7f}'.format(np.average(train_swav_loss))
             print(
-                "Epoch: {0}, Steps: {1} | Train Loss: {2:.7f}  Vali Loss: {3:.7f} Test Loss: {4:.7f}{5}".format(
-                    epoch + 1, train_steps, train_loss, vali_loss, test_loss, swav_log))
+                "Epoch: {0}, Steps: {1} | Train Loss: {2:.7f}  Vali Loss: {3:.7f}{4}".format(
+                    epoch + 1, train_steps, train_loss, vali_loss, swav_log))
 
             early_stopping( vali_loss, self.model, path)
 
@@ -733,7 +729,9 @@ class Exp_Main(Exp_Basic):
                 print("Early stopping")
                 break
 
-
+        best_model_path = os.path.join(path, 'checkpoint.pth')
+        self.model.load_state_dict(torch.load(best_model_path, map_location=self.device))
+        print('Loaded validation-selected diffusion checkpoint from {}'.format(best_model_path))
         return self.model
 
     def test(self, setting, test=0):

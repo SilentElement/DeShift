@@ -13,6 +13,8 @@ The implementation contains three main mechanisms:
 3. PatchDN generates residual samples and uses balanced SwAV prototypes to represent recurring uncertainty patterns.
 
 The original Chronos2 parameters remain frozen. The selected adapter state is fixed during residual-diffusion training and evaluation.
+Residual-diffusion checkpoints are selected only by validation loss. The selected checkpoint is restored before the test split is evaluated once.
+The evaluation RNG is reset from `--seed`, so testing a saved checkpoint reproduces the same Monte Carlo trajectories whether it follows training or runs in a separate process.
 
 ## Structure
 

@@ -6,6 +6,15 @@ import torch
 from models.exp.exp_main import Exp_Main
 from utils import params_init
 
+
+def reset_random_seeds(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
 if __name__ == '__main__':
     setproctitle.setproctitle('D3U_thread')
 
@@ -18,9 +27,7 @@ if __name__ == '__main__':
 
     print('Using seed:', fix_seed)
 
-    random.seed(fix_seed)
-    torch.manual_seed(fix_seed)
-    np.random.seed(fix_seed)
+    reset_random_seeds(fix_seed)
 
     args.use_gpu = True if torch.cuda.is_available() and args.use_gpu else False
     if args.use_gpu:
@@ -64,6 +71,7 @@ if __name__ == '__main__':
 
             print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
             # exp.test_cond(setting)
+            reset_random_seeds(fix_seed)
             exp.test(setting)
 
             if args.do_predict:
@@ -96,5 +104,6 @@ if __name__ == '__main__':
         )
         exp = Exp(args)  # set experiments
         print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
+        reset_random_seeds(fix_seed)
         exp.test(setting, test=1)
         torch.cuda.empty_cache()
