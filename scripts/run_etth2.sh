@@ -9,6 +9,9 @@ CHRONOS_BATCH_SIZE="${CHRONOS_BATCH_SIZE:-128}"
 ADAPTER_BATCH_SIZE="${ADAPTER_BATCH_SIZE:-4}"
 TRAIN_EPOCHS="${TRAIN_EPOCHS:-100}"
 SEED="${SEED:-2021}"
+GPU="${GPU:-0}"
+NUM_WORKERS="${NUM_WORKERS:-4}"
+CHRONOS_DEVICE_MAP="${CHRONOS_DEVICE_MAP:-cuda}"
 
 python -u runner.py \
   --is_training \
@@ -39,7 +42,7 @@ python -u runner.py \
   --length 720 \
   --depth 1 \
   --d_model_d 128 \
-  --num_workers 8 \
+  --num_workers "$NUM_WORKERS" \
   --itr 1 \
   --train_epochs "$TRAIN_EPOCHS" \
   --timesteps 100 \
@@ -59,12 +62,12 @@ python -u runner.py \
   --codebook_size 256 \
   --type_sampler DPM_solver \
   --DPMsolver_step 20 \
-  --gpu 0 \
+  --gpu "$GPU" \
   --parameterization x_start \
   --bias \
   --use_pretraining_condition \
   --chronos_model_path "$CHRONOS_MODEL" \
-  --chronos_device_map cuda \
+  --chronos_device_map "$CHRONOS_DEVICE_MAP" \
   --chronos_context_length 720 \
   --chronos_batch_size "$CHRONOS_BATCH_SIZE" \
   --condition_norm_moment_adapter \

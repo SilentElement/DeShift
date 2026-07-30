@@ -54,11 +54,11 @@ The dataset scaler is fitted only on the training split. Validation windows used
 ```bash
 DATA_ROOT=/path/to/ETT-small \
 CHRONOS_MODEL=amazon/chronos-2 \
-CUDA_VISIBLE_DEVICES=0 \
 bash scripts/run_etth2.sh
 ```
 
 The example uses a 720-step context, a 192-step horizon, 40 global prototypes, five adapter-calibration epochs, and a 20-step DPM-Solver. Batch sizes can be overridden through environment variables.
+Set `GPU`, `NUM_WORKERS`, and `CHRONOS_DEVICE_MAP` to match the local hardware. Hugging Face uses its standard endpoint unless the caller explicitly sets `HF_ENDPOINT`.
 
 ## Main options
 

@@ -1,4 +1,3 @@
-import os
 import hashlib
 from types import MethodType
 
@@ -18,7 +17,6 @@ from utils.condition_norm_adapter import (
 class Model(nn.Module):
     def __init__(self, configs):
         super().__init__()
-        os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
         self.pred_len = configs.pred_len
         self.context_length = getattr(configs, "chronos_context_length", configs.seq_len)
         self.batch_size = getattr(configs, "chronos_batch_size", 256)
