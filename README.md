@@ -56,8 +56,6 @@ bash scripts/run_etth2.sh
 Batch sizes can be overridden through environment variables.
 Set `GPU`, `NUM_WORKERS`, and `CHRONOS_DEVICE_MAP` to match the local hardware. Hugging Face uses its standard endpoint unless the caller explicitly sets `HF_ENDPOINT`.
 
-```
-
 ## Outputs
 
 Checkpoints, generated trajectories, metrics, logs, datasets, and runtime caches are excluded from version control by default.
