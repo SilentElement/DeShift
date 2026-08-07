@@ -2,19 +2,15 @@
 
 DeShift is a probabilistic multivariate time-series forecasting framework for distribution shift. It decomposes each forecast into a deterministic center and a generated residual distribution:
 
-\[
-\hat{y}^{(m)} = \mu_{\mathrm{Chronos2}} + \hat{r}^{(m)}.
-\]
-
 The implementation contains three main mechanisms:
 
 1. A frozen Chronos2 condition model supplies the deterministic forecasting center.
 2. Scalar moment adapters attached to Chronos2 RMSNorm layers are calibrated on chronologically ordered validation windows with recency weighting.
-3. PatchDN generates residual samples and uses balanced SwAV prototypes to represent recurring uncertainty patterns.
+3. A modified PatchDN generates residual samples and uses balanced SwAV prototypes to represent recurring uncertainty patterns.
 
 The original Chronos2 parameters remain frozen. The selected adapter state is fixed during residual-diffusion training and evaluation.
 Residual-diffusion checkpoints are selected only by validation loss. The selected checkpoint is restored before the test split is evaluated once.
-The evaluation RNG is reset from `--seed`, so testing a saved checkpoint reproduces the same Monte Carlo trajectories whether it follows training or runs in a separate process.
+The evaluation random number generator is reset from `--seed`, so testing a saved checkpoint reproduces the same Monte Carlo trajectories whether it follows training or runs in a separate process.
 
 ## Structure
 
@@ -39,7 +35,7 @@ Chronos2 can be loaded from `amazon/chronos-2` or from a local Hugging Face snap
 
 ## Data layout
 
-The runner accepts the standard D3U/Time-Series-Library CSV format. A typical ETT directory is:
+The runner accepts the standard Time-Series-Library CSV format. A typical ETT directory is:
 
 ```text
 datasets/
@@ -57,28 +53,11 @@ CHRONOS_MODEL=amazon/chronos-2 \
 bash scripts/run_etth2.sh
 ```
 
-The example uses a 720-step context, a 192-step horizon, 40 global prototypes, five adapter-calibration epochs, and a 20-step DPM-Solver. Batch sizes can be overridden through environment variables.
+Batch sizes can be overridden through environment variables.
 Set `GPU`, `NUM_WORKERS`, and `CHRONOS_DEVICE_MAP` to match the local hardware. Hugging Face uses its standard endpoint unless the caller explicitly sets `HF_ENDPOINT`.
 
-## Main options
-
-```text
---condition_norm_moment_adapter
---condition_norm_moment_adapter_val_epochs 5
---condition_norm_moment_adapter_recency_floor 0.5
---condition_norm_moment_adapter_recency_power 1.0
---condition_prototype_num 40
---condition_prototype_scope global
---condition_prototype_mode hard
---condition_prototype_swav_weight 0.1
---condition_prototype_swav_sinkhorn_epsilon 0.05
---condition_prototype_swav_sinkhorn_iterations 3
 ```
 
 ## Outputs
 
 Checkpoints, generated trajectories, metrics, logs, datasets, and runtime caches are excluded from version control by default.
-
-## Acknowledgement
-
-This implementation extends the D3U forecasting framework and uses Amazon Chronos2 as the frozen deterministic condition model.
