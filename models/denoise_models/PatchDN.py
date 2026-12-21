@@ -148,9 +148,14 @@ class PatchDN(nn.Module):
         self.condition_hidden_size= MTS_args.d_model_c
         self.hidden_size= MTS_args.d_model_d
         self.use_pretraining_condition = MTS_args.use_pretraining_condition
-        self.condition_prototype_num = getattr(MTS_args, 'condition_prototype_num', 0)
+        self.condition_prototype_fusion = getattr(MTS_args, 'condition_prototype_fusion', 'prototype_only')
+        if self.condition_prototype_fusion not in {'prototype_only', 'additive'}:
+            raise ValueError('condition_prototype_fusion must be prototype_only or additive')
+        self.condition_prototype_num = getattr(MTS_args, 'condition_prototype_num', 40)
+        if self.condition_prototype_num < 0:
+            raise ValueError('condition_prototype_num must be non-negative')
         self.condition_prototype_scope = getattr(MTS_args, 'condition_prototype_scope', 'global')
-        self.condition_prototype_mode = getattr(MTS_args, 'condition_prototype_mode', 'weighted')
+        self.condition_prototype_mode = getattr(MTS_args, 'condition_prototype_mode', 'hard')
         self.condition_prototype_temperature = getattr(MTS_args, 'condition_prototype_temperature', 1.0)
         self.condition_prototype_swav_weight = getattr(MTS_args, 'condition_prototype_swav_weight', 0.0)
         self.condition_prototype_swav_temperature = getattr(
@@ -331,7 +336,7 @@ class PatchDN(nn.Module):
         return 0.5 * (loss_one + loss_two)
 
     def _apply_condition_prototypes(self, y):
-        """Assign one prototype to each multivariate sample, then broadcast it to variables."""
+        """Select from the forecast embeddings, then form the non-time conditioning term."""
         if y.dim() != 3:
             raise ValueError('Expected condition embeddings with shape [batch, variables, hidden]')
         temperature = max(float(self.condition_prototype_temperature), 1e-6)
@@ -350,7 +355,12 @@ class PatchDN(nn.Module):
             ).to(dtype=logits.dtype)
             soft_weights = torch.softmax(logits, dim=-1)
             # Keep a discrete prototype in the forward pass while retaining gradients for the projector.
-            weights = hard_weights + soft_weights - soft_weights.detach()
+            if self.condition_prototype_fusion == 'prototype_only':
+                # Cancel the soft term first so equal IDs give identical forward values.
+                weights = hard_weights + (soft_weights - soft_weights.detach())
+            else:
+                # Preserve the original evaluation order for historical checkpoints.
+                weights = hard_weights + soft_weights - soft_weights.detach()
             if self.condition_prototype_scope == 'global':
                 prototype_condition = torch.matmul(weights, self.condition_prototypes)
             else:
@@ -367,6 +377,9 @@ class PatchDN(nn.Module):
         self.last_condition_prototype_weights = weights.detach()
         if self.condition_prototype_scope == 'global':
             prototype_condition = prototype_condition.unsqueeze(1)
+        if self.condition_prototype_fusion == 'prototype_only':
+            # The forecast selects the prototype. Only its shape is needed here.
+            return prototype_condition.expand_as(y)
         return y + prototype_condition
 
 

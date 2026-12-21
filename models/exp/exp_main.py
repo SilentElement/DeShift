@@ -56,7 +56,16 @@ def log_normal(x, mu, var):
 class Exp_Main(Exp_Basic):
     def __init__(self, args):
         super(Exp_Main, self).__init__(args)
-        # self.moving_avg = moving_avg(7, stride=1) if args.decomposition else None
+        # Both modes have the same tensor shapes. Keep the original paths for
+        # additive checkpoints, and isolate prototype-only adapters and outputs.
+        self.checkpoint_dir = args.checkpoints
+        self.results_dir = os.path.join('..', 'test_results')
+        denoiser = self._denoiser()
+        if (getattr(denoiser, 'use_condition_prototypes', False)
+                and denoiser.condition_prototype_fusion == 'prototype_only'):
+            self.checkpoint_dir = os.path.join(self.checkpoint_dir, 'prototype_only')
+            self.results_dir = os.path.join(self.results_dir, 'prototype_only')
+
         self.decomp = series_decomp(kernel_size=args.kernel_size) if args.decomposition else None
         self.seasonal = FourierLayer(factor=args.fourier_factor) if args.decomposition else None
 
@@ -103,14 +112,13 @@ class Exp_Main(Exp_Basic):
         criterion = nn.MSELoss()
         return criterion
 
+    def _denoiser(self):
+        diffusion_model = self.model.module if isinstance(self.model, nn.DataParallel) else self.model
+        return getattr(diffusion_model, 'diffussion_model', None)
+
     def _prototype_swav_loss(self):
         """Return the PatchDN SwAV loss from the latest training forward pass."""
-        diffusion_model = self.model.module if isinstance(self.model, nn.DataParallel) else self.model
-        denoiser = getattr(diffusion_model, 'diffussion_model', None)
-        swav_loss = getattr(denoiser, 'prototype_swav_loss', None)
-        if swav_loss is None:
-            return None
-        return swav_loss
+        return getattr(self._denoiser(), 'prototype_swav_loss', None)
 
     def _setup_condition_norm_adapter(self):
         if not getattr(self.args, 'condition_norm_adapter', False):
@@ -181,11 +189,11 @@ class Exp_Main(Exp_Basic):
                 np.average(total_loss) if total_loss else float('nan'),
             ))
 
-        adapter_path = os.path.join(self.args.checkpoints, 'condition_norm_adapter_{}_{}.pth'.format(
+        adapter_path = os.path.join(self.checkpoint_dir, 'condition_norm_adapter_{}_{}.pth'.format(
             self.args.data_name,
             self.args.pred_len,
         ))
-        os.makedirs(self.args.checkpoints, exist_ok=True)
+        os.makedirs(self.checkpoint_dir, exist_ok=True)
         torch.save(norm_adapter_state_dict(self.cond_pred_model), adapter_path)
 
     def _setup_condition_norm_moment_adapter(self):
@@ -383,11 +391,11 @@ class Exp_Main(Exp_Basic):
         if best_state is None:
             raise RuntimeError('Condition moment adapter calibration did not produce a checkpoint')
         self.cond_pred_model.load_validation_layernorm_moment_adapter_state_dict(best_state)
-        adapter_path = os.path.join(self.args.checkpoints, 'condition_norm_moment_adapter_{}_{}.pth'.format(
+        adapter_path = os.path.join(self.checkpoint_dir, 'condition_norm_moment_adapter_{}_{}.pth'.format(
             self.args.data_name,
             self.args.pred_len,
         ))
-        os.makedirs(self.args.checkpoints, exist_ok=True)
+        os.makedirs(self.checkpoint_dir, exist_ok=True)
         torch.save(
             best_state,
             adapter_path,
@@ -402,7 +410,7 @@ class Exp_Main(Exp_Basic):
         if not getattr(self.args, 'condition_norm_moment_adapter', False):
             return
         self._setup_condition_norm_moment_adapter()
-        adapter_path = os.path.join(self.args.checkpoints, 'condition_norm_moment_adapter_{}_{}.pth'.format(
+        adapter_path = os.path.join(self.checkpoint_dir, 'condition_norm_moment_adapter_{}_{}.pth'.format(
             self.args.data_name,
             self.args.pred_len,
         ))
@@ -477,11 +485,11 @@ class Exp_Main(Exp_Basic):
                 np.average(total_loss) if total_loss else float('nan'),
             ))
 
-        adapter_path = os.path.join(self.args.checkpoints, 'condition_lora_{}_{}.pth'.format(
+        adapter_path = os.path.join(self.checkpoint_dir, 'condition_lora_{}_{}.pth'.format(
             self.args.data_name,
             self.args.pred_len,
         ))
-        os.makedirs(self.args.checkpoints, exist_ok=True)
+        os.makedirs(self.checkpoint_dir, exist_ok=True)
         torch.save(lora_state_dict(self.cond_pred_model), adapter_path)
         print('Saved condition LoRA adapter to {}'.format(adapter_path))
         self._condition_lora_ready = True
@@ -574,7 +582,7 @@ class Exp_Main(Exp_Basic):
         train_data, train_loader = self._get_data(flag='train')
         vali_data, vali_loader = self._get_data(flag='val')
 
-        path = os.path.join(self.args.checkpoints, setting)
+        path = os.path.join(self.checkpoint_dir, setting)
         condition_path=os.path.join(self.args.pretrain_checkpoints, self.args.data)
 
         if not os.path.exists(path):
@@ -819,7 +827,7 @@ class Exp_Main(Exp_Basic):
         if test:
             print('loading model')
             self.model.load_state_dict(
-                torch.load(os.path.join(self.args.checkpoints, setting, 'checkpoint.pth'), map_location=self.device))
+                torch.load(os.path.join(self.checkpoint_dir, setting, 'checkpoint.pth'), map_location=self.device))
             condition_path=os.path.join(self.args.pretrain_checkpoints, self.args.model)
             if self.args.decomposition:
                best_condition_model_path = condition_path +'/' +str('decomposition') +'/' + self.args.data_name+'/' +str(self.args.pred_len)+ '/'+ 'checkpoint.pth'  # 指定模型检查点的路径
@@ -833,7 +841,7 @@ class Exp_Main(Exp_Basic):
             self.cond_pred_model = self.cond_pred_model.to(self.device)
         preds = []
         trues = []
-        folder_path = '../test_results/' + setting + '/'
+        folder_path = os.path.join(self.results_dir, setting, '')
         if not os.path.exists(folder_path):
             os.makedirs(folder_path)
 

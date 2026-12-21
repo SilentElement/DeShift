@@ -5,6 +5,7 @@ set -euo pipefail
 datasets=(ETTh1 ETTh2 ETTm1 ETTm2 Weather Solar-Energy Electricity Traffic)
 usage() {
   echo "Usage: bash scripts/train.sh {ETTh1|ETTh2|ETTm1|ETTm2|Weather|Solar-Energy|Electricity|Traffic|all} [--dry-run]"
+  echo "PROTOTYPE_FUSION=prototype_only (default) or additive (original release)"
 }
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
 if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && $2 != --dry-run ) ]]; then
@@ -13,6 +14,11 @@ if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && $2 != --dry-run ) ]]; then
 fi
 if [[ $1 != all ]]; then datasets=("$1"); fi
 dry_run=${2:-}
+fusion=${PROTOTYPE_FUSION:-prototype_only}
+case "$fusion" in
+  prototype_only|additive) ;;
+  *) echo "PROTOTYPE_FUSION must be prototype_only or additive." >&2; exit 2 ;;
+esac
 case "${TEST_SAMPLE_DEPART:-1}" in
   1|2|4|5|10|20|25|50|100) ;;
   *) echo "TEST_SAMPLE_DEPART must be a positive divisor of 100." >&2; exit 2 ;;
@@ -121,6 +127,7 @@ for dataset in "${datasets[@]}"; do
     --condition_norm_moment_adapter_val_epochs 5
     --condition_norm_moment_adapter_batch_size "${ADAPTER_BATCH_SIZE:-$adapter_batch}"
     --condition_norm_moment_adapter_recency_floor 0.5 --condition_norm_moment_adapter_recency_power 1.0
+    --condition_prototype_fusion "$fusion"
     --condition_prototype_num 40 --condition_prototype_scope global --condition_prototype_mode hard
     --condition_prototype_temperature 1.0 --condition_prototype_swav_weight 0.1
     --condition_prototype_swav_temperature 0.1 --condition_prototype_swav_sinkhorn_epsilon 0.05
@@ -130,7 +137,7 @@ for dataset in "${datasets[@]}"; do
     printf '%q ' "${cmd[@]}"
     printf '\n'
   else
-    echo "Training DeShift on $dataset (seed ${SEED:-2021})"
+    echo "Training DeShift on $dataset (fusion $fusion, seed ${SEED:-2021})"
     "${cmd[@]}"
   fi
 done

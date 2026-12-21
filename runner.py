@@ -230,12 +230,16 @@ def build_parser():
                         help='scale applied to a loaded moment-adapter checkpoint during evaluation')
 
     # Prototype conditioning
-    parser.add_argument('--condition_prototype_num', type=int, default=0,
+    parser.add_argument('--condition_prototype_fusion', default='prototype_only',
+                        choices=['prototype_only', 'additive'],
+                        help='PatchDN conditioning with prototypes: prototype_only (default) or '
+                             'additive (include the forecast embedding as in the original release)')
+    parser.add_argument('--condition_prototype_num', type=int, default=40,
                         help='number of learnable prototypes in the denoiser condition (0 disables)')
     parser.add_argument('--condition_prototype_scope', type=str, default='global',
                         choices=['global', 'per_variable'],
                         help='global sample-level prototype pool or an independent pool per variable')
-    parser.add_argument('--condition_prototype_mode', type=str, default='weighted',
+    parser.add_argument('--condition_prototype_mode', choices=['hard', 'weighted'], default='hard',
                         help='prototype selection mode: weighted or hard')
     parser.add_argument('--condition_prototype_temperature', type=float, default=1.0,
                         help='softmax temperature for weighted prototype selection')
@@ -374,6 +378,7 @@ def run(args):
                     'dataset': args.data_name,
                     'seed': args.seed,
                     'prototype_num': args.condition_prototype_num,
+                    'prototype_fusion': args.condition_prototype_fusion if args.condition_prototype_num > 0 else None,
                     'init_seconds': init_seconds,
                     'train_seconds': train_seconds,
                     'test_seconds': test_seconds,

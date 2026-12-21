@@ -4,6 +4,25 @@
 
 DeShift combines a calibrated point forecast with samples from a residual diffusion model. The training entry point is [runner.py](runner.py). The [benchmark launcher](scripts/train.sh) provides configurations for eight multivariate datasets with a history of 720 steps and a forecast horizon of 192 steps.
 
+## Denoiser conditioning
+
+**`prototype_only` is the new default.** For the previously reported DeShift results, use the [original additive implementation](https://github.com/SilentElement/DeShift/tree/1339d25ab913cdc76c5e5d1ed28c296559ed2583) with the original experimental settings. We have not benchmarked the new variant.
+
+In both modes the calibrated forecast selects a prototype and serves as the center for reconstructing predictive samples. The modes differ in the conditioning vector passed to the Transformer blocks and the output layer.
+
+| `PROTOTYPE_FUSION` | PatchDN conditioning vector |
+| --- | --- |
+| `prototype_only` (default) | Timestep embedding + selected prototype |
+| `additive` (original) | Timestep embedding + (forecast embedding + selected prototype) |
+
+```bash
+# Preview the default and original training commands without running them
+bash scripts/train.sh ETTh2 --dry-run
+PROTOTYPE_FUSION=additive bash scripts/train.sh ETTh2 --dry-run
+```
+
+Remove `--dry-run` to train. The same switch works for all eight datasets and the ETTh2 wrapper. With `runner.py` or `main.py`, use `--condition_prototype_fusion additive` for the original mode. The CLI now defaults to hard selection from 40 global prototypes. For older commands that used no prototypes, pass `--condition_prototype_num 0`. For soft selection, specify `--condition_prototype_mode weighted`.
+
 ## Setup
 
 Use Bash and a CUDA-capable NVIDIA GPU. Install a CUDA-enabled build of PyTorch compatible with your driver. The DPM-Solver sampler used by these configurations requires CUDA.
@@ -59,7 +78,7 @@ To run all eight sequentially on a single GPU, use the following command. The la
 DATA_ROOT=/path/to/datasets bash scripts/train.sh all
 ```
 
-The original ETTh2 example remains available with smaller batch sizes of 256, 32, 128 and 4, respectively.
+The ETTh2 wrapper uses the same conditioning default with smaller batch sizes of 256, 32, 128 and 4, respectively.
 
 ```bash
 DATA_ROOT=/path/to/ETT-small bash scripts/run_etth2.sh
@@ -80,11 +99,22 @@ GPU=0 TEST_BATCH_SIZE=1 TEST_SAMPLE_DEPART=10 bash scripts/train.sh Traffic
 
 1. [Chronos-2](models/condition_models/Chronos2.py) supplies the deterministic center. The original backbone parameters remain frozen.
 2. The [Shift-Calibrated Adapter](utils/condition_norm_adapter.py) adjusts RMSNorm statistics using recency-weighted, chronologically ordered validation windows. After five calibration epochs, the adapter with the lowest unweighted validation MSE is frozen.
-3. [PatchDN](models/denoise_models/PatchDN.py) embeds the forecast for each variable and selects one global prototype from a bank of 40 for each multivariate window. The denoiser adds the shared prototype to each variable's forecast embedding and combines it with the diffusion timestep embedding. The output layer flattens the patch tokens for each variable and projects them to the 192 residual values.
+3. [PatchDN](models/denoise_models/PatchDN.py) embeds the forecast for each variable and selects one global prototype from a bank of 40 for each multivariate window. The default mode shares the selected prototype across variables and adds the timestep embedding. Only the additive mode also includes each variable's forecast embedding in this sum. The output layer flattens the patch tokens for each variable and projects them to the 192 residual values.
 4. [Training and evaluation](models/exp/exp_main.py) use validation loss for diffusion checkpoint selection. The [sampler](models/samplers/dpm_sampler.py) generates 100 residual trajectories per test window with 20 reverse steps. Adding the center to each trajectory yields the predictive samples.
 
 The residual diffusion implementation builds on [D³U](https://github.com/Torea-L/D3U). The optional LoRA and alternative normalization arguments in `runner.py` are disabled in all eight presets. `main.py` is a compatibility entry point for older commands, and `cond_model_main.py` handles auxiliary point models.
 
 ## Outputs
 
-The runner prints MSE, MAE, CRPS and CRPS_sum. Adapter and diffusion checkpoints are saved under `./checkpoints/`. The files `pred.npy` and `true.npy` under `../test_results/` contain sums across variables. Archive the checkpoints and results before repeating a dataset with another seed because the default paths are reused.
+The runner prints MSE, MAE, CRPS and CRPS_sum. The files `pred.npy` and `true.npy` contain sums across variables. The default output directories keep the two modes separate.
+
+| Mode | Adapter and diffusion checkpoints | Test outputs |
+| --- | --- | --- |
+| `prototype_only` | `./checkpoints/prototype_only/` | `../test_results/prototype_only/` |
+| `additive` | `./checkpoints/` | `../test_results/` |
+
+**Use the same mode for training and evaluation.** Both modes use identical parameter shapes, so loading weights manually cannot detect a mismatch. To evaluate a previous additive checkpoint, keep its original training arguments, omit `--is_training` and set `--condition_prototype_fusion additive`. Train a separate checkpoint for `prototype_only`. Archive checkpoints and results before repeating a dataset with another seed because paths within each mode are reused.
+
+## Tests
+
+Run `python -m unittest discover -s tests` from the repository root to check conditioning on synthetic CPU tensors. These tests require no datasets, GPU or pretrained weights.
