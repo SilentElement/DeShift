@@ -219,8 +219,8 @@ class Exp_Main(Exp_Basic):
             return
         self.cond_pred_model.set_validation_layernorm_moment_adapters_enabled(enabled)
 
-    def _freeze_condition_norm_moment_adapter_for_d3u(self):
-        """Keep the calibrated adapter active without exposing it to D3U gradients."""
+    def _freeze_condition_norm_moment_adapter_for_diffusion(self):
+        """Keep the calibrated adapter active during diffusion training and evaluation."""
         if not getattr(self.args, 'condition_norm_moment_adapter', False):
             return
         self._set_condition_norm_moment_adapter_enabled(True)
@@ -392,7 +392,7 @@ class Exp_Main(Exp_Basic):
             best_state,
             adapter_path,
         )
-        self._freeze_condition_norm_moment_adapter_for_d3u()
+        self._freeze_condition_norm_moment_adapter_for_diffusion()
         print(
             'Fixed condition mean/variance adapter from validation calibration: '
             'MSE {0:.7f}, MAE {1:.7f}'.format(best_mse, best_mae)
@@ -418,7 +418,7 @@ class Exp_Main(Exp_Basic):
                         parameter.mul_(adapter_strength)
                 print('Applied condition moment-adapter strength {}'.format(adapter_strength))
             print('Loaded condition mean/variance adapter from {}'.format(adapter_path))
-        self._freeze_condition_norm_moment_adapter_for_d3u()
+        self._freeze_condition_norm_moment_adapter_for_diffusion()
 
     def _fit_condition_lora_adapter(self):
         if not getattr(self.args, 'condition_lora_adapter', False):
@@ -613,7 +613,7 @@ class Exp_Main(Exp_Basic):
             train_swav_loss = []
             self.model.train()
             if getattr(self.args, 'condition_norm_moment_adapter', False):
-                self._freeze_condition_norm_moment_adapter_for_d3u()
+                self._freeze_condition_norm_moment_adapter_for_diffusion()
             else:
                 self._set_condition_norm_moment_adapter_enabled(False)
             self.cond_pred_model.train()

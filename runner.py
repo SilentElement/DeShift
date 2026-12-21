@@ -2,14 +2,13 @@ import argparse
 import json
 import os
 import time
-import torch
-from models.exp.exp_main import Exp_Main
 import random
-import numpy as np
-import setproctitle
 
 
 def reset_random_seeds(seed):
+    import numpy as np
+    import torch
+
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -17,18 +16,17 @@ def reset_random_seeds(seed):
         torch.cuda.manual_seed_all(seed)
 
 
-if __name__ == '__main__':
-    setproctitle.setproctitle('D3U_thread')
-
+def build_parser():
     parser = argparse.ArgumentParser(
-        description='D3U-Framework-for-Probabilistic-MTS-Forecastingg',
-        )
+        description="DeShift probabilistic time series forecasting",
+        epilog="For the eight benchmark configurations, use bash scripts/train.sh --help.",
+    )
 
     # basic config
     parser.add_argument('--is_training', action='store_true', help='status')
     parser.add_argument('--model_id', type=str, default='ETTh2_96_192', help='model id')
     parser.add_argument('--model', type=str, default='PatchTST',
-                        help='model name, options: [ns_Transformer, SVQ]')
+                        help='forecasting backbone, e.g. Chronos2, PatchTST or iTransformer')
 
     # data loader
     parser.add_argument('--data', type=str, default='custom', help='dataset type')
@@ -45,8 +43,8 @@ if __name__ == '__main__':
     ##Model save path: checkpoints, pre-trained conditional network model save path: pretrain_checkpoints
     parser.add_argument('--checkpoints', type=str, default='./checkpoints/', help='location of model checkpoints')
     parser.add_argument('--pretrain_checkpoints', type=str, default='./pretrain_checkpoints/', help='location of condition model checkpoints')
-    # CART related args
-    parser.add_argument('--diffusion_config_dir', type=str, default='./model9_NS_transformer/configs/toy_8gauss.yml',
+    # Diffusion settings
+    parser.add_argument('--diffusion_config_dir', type=str, default='./models/configs/toy_8gauss.yml',
                         help='')
 
     # forecasting task
@@ -135,11 +133,11 @@ if __name__ == '__main__':
     parser.add_argument('--fourier_factor', type=float, default=1.0, help='factor in computing `top_k`')
 
     # optimization
-    parser.add_argument('--num_workers', type=int, default=4, help='data loader num workers')
+    parser.add_argument('--num_workers', type=int, default=4, help=argparse.SUPPRESS)
     parser.add_argument('--itr', type=int, default=1, help='experiments times')
     parser.add_argument('--train_epochs', type=int, default=200, help='train epochs')
     parser.add_argument('--batch_size', type=int, default=32, help='batch size of train input data')  # 32
-    parser.add_argument('--test_batch_size', type=int, default=8, help='batch size of train input data')  # 32
+    parser.add_argument('--test_batch_size', type=int, default=8, help='evaluation batch size')
     parser.add_argument('--patience', type=int, default=15, help='early stopping patience')
     parser.add_argument('--learning_rate', type=float, default=0.0001, help='optimizer learning rate for diffusion model')
     parser.add_argument('--des', type=str, default='Exp', help='exp description')
@@ -151,14 +149,14 @@ if __name__ == '__main__':
     parser.add_argument('--use_gpu', type=bool, default=True, help='use gpu')
     parser.add_argument('--gpu', type=int, default=1, help='gpu')
     parser.add_argument('--use_multi_gpu', type=bool, default=False, help='use multiple gpus')
-    parser.add_argument('--devices', type=str, default='0,1,2,3', help='device ids of multile gpus')
+    parser.add_argument('--devices', type=str, default='0,1,2,3', help='device IDs for multiple GPUs')
     parser.add_argument('--seed', type=int, default=2021, help='random seed')
 
-    # Some args for Ax (all about diffusion part)
+    # Diffusion and sampling
     parser.add_argument('--timesteps', type=int, default=1000, help='')
     parser.add_argument('--sampling_timesteps', type=int, default=50, help='')
     parser.add_argument('--fastsample', action='store_true', help='')
-    parser.add_argument('--type_sampler', type=str, default='None', help='loss function')
+    parser.add_argument('--type_sampler', type=str, default='none', help='sampler (none, DPM_solver or DDIM)')
     parser.add_argument('--DPMsolver_step', type=int, default=20, help='')
     parser.add_argument('--eta', type=float, default=1, help='')
     parser.add_argument('--parameterization', type=str, default="noise", help='')
@@ -183,36 +181,39 @@ if __name__ == '__main__':
     parser.add_argument('--point_search_median_weights', type=str, default='',
                         help='comma-separated mean/median blend weights evaluated from the same trajectories')
 
-    # rebuttal exps
-    parser.add_argument('--cond_pred_model_requires_grad', action='store_true', help='') #对应实验微调
-    parser.add_argument('--from_scrach', action='store_true', help='')#对应实验 从0开始训练
-    parser.add_argument('--scrach_10_stop', action='store_true', help='')#对应实验 从0开始训练
-    parser.add_argument('--bias_y_0', action='store_true', help='') #对应实验 条件模型建模T+S,扩散模型建模残差
-
-    # validation-time condition adapter
-    parser.add_argument('--condition_lora_adapter', action='store_true',
+    # Optional backbone experiments
+    optional = parser.add_argument_group("Optional variants outside the benchmark presets")
+    optional.add_argument('--cond_pred_model_requires_grad', action='store_true',
+                          help='allow gradients through a pretrained point backbone')
+    optional.add_argument('--from_scratch', '--from_scrach', dest='from_scrach', action='store_true',
+                          help='skip loading a point backbone checkpoint')
+    optional.add_argument('--freeze_after_10_epochs', '--scrach_10_stop', dest='scrach_10_stop',
+                          action='store_true', help='freeze the point backbone after ten epochs')
+    optional.add_argument('--bias_y_0', action='store_true', help='use a decomposed residual target')
+    optional.add_argument('--condition_lora_adapter', action='store_true',
                         help='fit a lightweight LoRA adapter for the condition model on ordered validation data before test')
-    parser.add_argument('--condition_lora_targets', type=str, default='model.head.linear',
+    optional.add_argument('--condition_lora_targets', type=str, default='model.head.linear',
                         help='comma-separated nn.Linear module names for condition LoRA')
-    parser.add_argument('--condition_lora_rank', type=int, default=4)
-    parser.add_argument('--condition_lora_alpha', type=float, default=8.0)
-    parser.add_argument('--condition_lora_dropout', type=float, default=0.0)
-    parser.add_argument('--condition_lora_lr', type=float, default=0.001)
-    parser.add_argument('--condition_lora_weight_decay', type=float, default=0.0)
-    parser.add_argument('--condition_lora_epochs', type=int, default=1)
+    optional.add_argument('--condition_lora_rank', type=int, default=4)
+    optional.add_argument('--condition_lora_alpha', type=float, default=8.0)
+    optional.add_argument('--condition_lora_dropout', type=float, default=0.0)
+    optional.add_argument('--condition_lora_lr', type=float, default=0.001)
+    optional.add_argument('--condition_lora_weight_decay', type=float, default=0.0)
+    optional.add_argument('--condition_lora_epochs', type=int, default=1)
 
-    parser.add_argument('--condition_norm_adapter', action='store_true',
+    optional.add_argument('--condition_norm_adapter', action='store_true',
                         help='add zero-initialized trainable adapters after condition model norm layers')
-    parser.add_argument('--condition_norm_adapter_targets', type=str, default='norm_attn,norm_ffn',
+    optional.add_argument('--condition_norm_adapter_targets', type=str, default='norm_attn,norm_ffn',
                         help='comma-separated condition model norm module names')
-    parser.add_argument('--condition_norm_adapter_layer_outputs', action='store_true',
+    optional.add_argument('--condition_norm_adapter_layer_outputs', action='store_true',
                         help='also add zero-initialized adapters to condition encoder layer outputs')
-    parser.add_argument('--condition_norm_adapter_layer_fragment', type=str, default='encoder.layers',
+    optional.add_argument('--condition_norm_adapter_layer_fragment', type=str, default='encoder.layers',
                         help='name fragment for condition encoder layers')
-    parser.add_argument('--condition_norm_adapter_lr', type=float, default=0.001)
-    parser.add_argument('--condition_norm_adapter_weight_decay', type=float, default=0.0)
-    parser.add_argument('--condition_norm_adapter_val_epochs', type=int, default=1)
+    optional.add_argument('--condition_norm_adapter_lr', type=float, default=0.001)
+    optional.add_argument('--condition_norm_adapter_weight_decay', type=float, default=0.0)
+    optional.add_argument('--condition_norm_adapter_val_epochs', type=int, default=1)
 
+    # Shift-Calibrated Adapter (SCA)
     parser.add_argument('--condition_norm_moment_adapter', action='store_true',
                         help='validation-calibrated scalar moment adapters on every frozen Chronos2 RMSNorm')
     parser.add_argument('--condition_norm_moment_adapter_lr', type=float, default=0.001)
@@ -228,9 +229,9 @@ if __name__ == '__main__':
     parser.add_argument('--condition_norm_moment_adapter_strength', type=float, default=1.0,
                         help='scale applied to a loaded moment-adapter checkpoint during evaluation')
 
-    # denoise condition prototypes
+    # Prototype conditioning
     parser.add_argument('--condition_prototype_num', type=int, default=0,
-                        help='number of learnable prototypes added to denoise-model condition; 0 disables')
+                        help='number of learnable prototypes in the denoiser condition (0 disables)')
     parser.add_argument('--condition_prototype_scope', type=str, default='global',
                         choices=['global', 'per_variable'],
                         help='global sample-level prototype pool or an independent pool per variable')
@@ -239,7 +240,7 @@ if __name__ == '__main__':
     parser.add_argument('--condition_prototype_temperature', type=float, default=1.0,
                         help='softmax temperature for weighted prototype selection')
     parser.add_argument('--condition_prototype_swav_weight', type=float, default=0.0,
-                        help='weight of the SwAV prototype-update loss; 0 disables SwAV')
+                        help='weight of the SwAV loss (0 disables)')
     parser.add_argument('--condition_prototype_swav_temperature', type=float, default=0.1,
                         help='prototype-logit temperature used by SwAV')
     parser.add_argument('--condition_prototype_swav_sinkhorn_epsilon', type=float, default=0.05,
@@ -254,7 +255,19 @@ if __name__ == '__main__':
     parser.add_argument('--profile_label', type=str, default='')
     parser.add_argument('--profile_output', type=str, default='')
 
-    args = parser.parse_args()
+    return parser
+
+
+def run(args):
+    import numpy as np
+    import setproctitle
+    import torch
+
+    setproctitle.setproctitle('DeShift')
+    if args.type_sampler == 'DPM_solver' and not (args.use_gpu and torch.cuda.is_available()):
+        raise SystemExit('DeShift DPM-Solver evaluation requires a CUDA-enabled PyTorch installation and GPU.')
+
+    from models.exp.exp_main import Exp_Main
 
     args.use_gpu = True if torch.cuda.is_available() and args.use_gpu else False
 
@@ -331,7 +344,6 @@ if __name__ == '__main__':
             )
 
             print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
-            # exp.test_cond(setting)
             test_windows = len(exp._get_data(flag='test')[0]) if args.profile_efficiency else 0
             if args.profile_efficiency and args.use_gpu:
                 torch.cuda.empty_cache()
@@ -418,3 +430,7 @@ if __name__ == '__main__':
         reset_random_seeds(fix_seed)
         exp.test(setting, test=1)
         torch.cuda.empty_cache()
+
+
+if __name__ == '__main__':
+    run(build_parser().parse_args())

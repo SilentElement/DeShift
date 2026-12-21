@@ -1,19 +1,15 @@
 import argparse
-import torch
-import numpy as np
-import random
-from models.exp.exp_long_term_forecasting_point import Exp_Long_Term_Forecast
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
-        description='D3U-Framework-for-Point-MTS-Forecastingg',
+        description='DeShift auxiliary point-forecasting models',
         )
 
     # basic config
     parser.add_argument('--is_training', action='store_true', help='status')
     parser.add_argument('--model_id', type=str, default='ETTm2_96_192', help='model id')
-    parser.add_argument('--model', type=str, default='VQVAE',
-                        help='model name, options: [VQVAE, diffuMTS]')
+    parser.add_argument('--model', type=str, default='PatchTST',
+                        help='point model (PatchTST, iTransformer, ns_Transformer or SVQ)')
     parser.add_argument('--seed', type=int, default=2021, help='random seed')
     parser.add_argument('--task_name', type=str, default='long_term_forecast',
                         help='task name, options:[long_term_forecast, short_term_forecast, \
@@ -110,9 +106,14 @@ if __name__ == '__main__':
     parser.add_argument('--use_gpu', type=bool, default=True, help='use gpu')
     parser.add_argument('--gpu', type=int, default=0, help='gpu')
     parser.add_argument('--use_multi_gpu', type=bool, default=False, help='use multiple gpus')
-    parser.add_argument('--devices', type=str, default='0', help='device ids of multile gpus')
+    parser.add_argument('--devices', type=str, default='0', help='device IDs for multiple GPUs')
 
     args = parser.parse_args()
+
+    import random
+    import numpy as np
+    import torch
+    from models.exp.exp_long_term_forecasting_point import Exp_Long_Term_Forecast
 
     # Condition models are shared with runner.py, whose argument names carry a
     # "_c" suffix. Keep the point-forecasting entry point compatible with them.

@@ -1,61 +1,90 @@
 # DeShift
 
-DeShift is a probabilistic multivariate time-series forecasting framework for distribution shift. It decomposes each forecast into a deterministic center and a generated residual distribution:
+**DeShift: Mechanism-Aware Probabilistic Forecasting under Temporal Distribution Shift**
 
-The implementation contains three main mechanisms:
+DeShift combines a calibrated point forecast with samples from a residual diffusion model. The training entry point is [runner.py](runner.py). The [benchmark launcher](scripts/train.sh) provides configurations for eight multivariate datasets with a history of 720 steps and a forecast horizon of 192 steps.
 
-1. A frozen Chronos2 condition model supplies the deterministic forecasting center.
-2. Scalar moment adapters attached to Chronos2 RMSNorm layers are calibrated on chronologically ordered validation windows with recency weighting.
-3. A modified PatchDN generates residual samples and uses balanced SwAV prototypes to represent recurring uncertainty patterns.
+## Setup
 
-The original Chronos2 parameters remain frozen. The selected adapter state is fixed during residual-diffusion training and evaluation.
-Residual-diffusion checkpoints are selected only by validation loss. The selected checkpoint is restored before the test split is evaluated once.
-The evaluation random number generator is reset from `--seed`, so testing a saved checkpoint reproduces the same Monte Carlo trajectories whether it follows training or runs in a separate process.
-
-## Structure
-
-- `models/condition_models/Chronos2.py`: frozen Chronos2 wrapper and differentiable adapter path.
-- `utils/condition_norm_adapter.py`: scalar RMSNorm moment adapters.
-- `models/denoise_models/PatchDN.py`: residual denoiser, prototype selection, Sinkhorn assignment, and swapped prediction loss.
-- `models/exp/exp_main.py`: adapter calibration, residual-diffusion training, sampling, and evaluation.
-- `models/diffusion_models/`: diffusion process and residual reconstruction.
-- `models/samplers/`: DPM-Solver implementation.
-- `runner.py`: command-line entry point.
-- `scripts/run_etth2.sh`: minimal training example.
-
-## Installation
+Use Bash and a CUDA-capable NVIDIA GPU. Install a CUDA-enabled build of PyTorch compatible with your driver. The DPM-Solver sampler used by these configurations requires CUDA.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -c 'import torch; print(torch.cuda.is_available())'
 ```
 
-Chronos2 can be loaded from `amazon/chronos-2` or from a local Hugging Face snapshot. Datasets and pretrained weights are intentionally not included.
+The last command should print `True`. The launcher loads `amazon/chronos-2` from Hugging Face by default. Set `CHRONOS_MODEL` to a local snapshot directory to use downloaded weights. The dataset files and trained DeShift checkpoints are not bundled.
 
-## Data layout
+## Data and configurations
 
-The runner accepts the standard Time-Series-Library CSV format. A typical ETT directory is:
+Place the files under `datasets/` in the repository or set `DATA_ROOT` to their common parent directory. For CSV datasets, use the Time-Series-Library layout with a `date` column and an `OT` target column. Solar-Energy is a headerless file with comma-separated values. The loader fits the scaler on the training split of each dataset.
 
-```text
-datasets/
-└── ETT-small/
-    └── ETTh2.csv
-```
+| Dataset argument | File relative to DATA_ROOT | Variables | PatchDN width | Blocks | Train batch | Test batch | Chronos batch | Adapter batch |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ETTh1 | `ETT-small/ETTh1.csv` | 7 | 128 | 1 | 2048 | 64 | 512 | 16 |
+| ETTh2 | `ETT-small/ETTh2.csv` | 7 | 128 | 1 | 2048 | 64 | 512 | 16 |
+| ETTm1 | `ETT-small/ETTm1.csv` | 7 | 128 | 1 | 2048 | 64 | 512 | 16 |
+| ETTm2 | `ETT-small/ETTm2.csv` | 7 | 128 | 1 | 2048 | 64 | 512 | 16 |
+| Weather | `weather/weather.csv` | 21 | 256 | 1 | 384 | 32 | 256 | 8 |
+| Solar-Energy | `Solar/solar_AL.txt` | 137 | 128 | 1 | 32 | 4 | 256 | 2 |
+| Electricity | `electricity/electricity.csv` | 321 | 128 | 2 | 16 | 2 | 256 | 1 |
+| Traffic | `traffic/traffic.csv` | 862 | 128 | 1 | 4 | 2 | 512 | 1 |
 
-The dataset scaler is fitted only on the training split. Validation windows used for moment-adapter calibration are processed chronologically without shuffling.
+## Train and evaluate
 
-## Training
+Run these commands from the repository root. Use `--dry-run` to inspect the generated commands without loading data, downloading model weights or starting training.
 
 ```bash
-DATA_ROOT=/path/to/ETT-small \
-CHRONOS_MODEL=amazon/chronos-2 \
-bash scripts/run_etth2.sh
+bash scripts/train.sh all --dry-run
 ```
 
-Batch sizes can be overridden through environment variables.
-Set `GPU`, `NUM_WORKERS`, and `CHRONOS_DEVICE_MAP` to match the local hardware. Hugging Face uses its standard endpoint unless the caller explicitly sets `HF_ENDPOINT`.
+Choose one dataset by its name in the table. Each command trains a model and evaluates the validation-selected checkpoint on the test split.
+
+```bash
+bash scripts/train.sh ETTh1
+bash scripts/train.sh ETTh2
+bash scripts/train.sh ETTm1
+bash scripts/train.sh ETTm2
+bash scripts/train.sh Weather
+bash scripts/train.sh Solar-Energy
+bash scripts/train.sh Electricity
+bash scripts/train.sh Traffic
+```
+
+To run all eight sequentially on a single GPU, use the following command. The launcher checks that all input files are present before training starts.
+
+```bash
+DATA_ROOT=/path/to/datasets bash scripts/train.sh all
+```
+
+The original ETTh2 example remains available with smaller batch sizes of 256, 32, 128 and 4, respectively.
+
+```bash
+DATA_ROOT=/path/to/ETT-small bash scripts/run_etth2.sh
+```
+
+### Runtime settings
+
+- `SEED` defaults to 2021. Each command runs one seed. `TRAIN_EPOCHS` defaults to 100 and early stopping uses a patience of 15 epochs.
+- `GPU` selects the CUDA device index, default 0. `CHRONOS_DEVICE_MAP` defaults to `cuda`.
+- Override `TRAIN_BATCH_SIZE`, `TEST_BATCH_SIZE`, `CHRONOS_BATCH_SIZE` or `ADAPTER_BATCH_SIZE` to fit your hardware. Training and adapter batch sizes affect optimization.
+- To reduce sampling memory, set `TEST_SAMPLE_DEPART` to a positive divisor of 100. For example, 10 generates ten groups of ten trajectories per window.
+
+```bash
+GPU=0 TEST_BATCH_SIZE=1 TEST_SAMPLE_DEPART=10 bash scripts/train.sh Traffic
+```
+
+## Implementation
+
+1. [Chronos-2](models/condition_models/Chronos2.py) supplies the deterministic center. The original backbone parameters remain frozen.
+2. The [Shift-Calibrated Adapter](utils/condition_norm_adapter.py) adjusts RMSNorm statistics using recency-weighted, chronologically ordered validation windows. After five calibration epochs, the adapter with the lowest unweighted validation MSE is frozen.
+3. [PatchDN](models/denoise_models/PatchDN.py) embeds the forecast for each variable and selects one global prototype from a bank of 40 for each multivariate window. The denoiser adds the shared prototype to each variable's forecast embedding and combines it with the diffusion timestep embedding. The output layer flattens the patch tokens for each variable and projects them to the 192 residual values.
+4. [Training and evaluation](models/exp/exp_main.py) use validation loss for diffusion checkpoint selection. The [sampler](models/samplers/dpm_sampler.py) generates 100 residual trajectories per test window with 20 reverse steps. Adding the center to each trajectory yields the predictive samples.
+
+The residual diffusion implementation builds on [D³U](https://github.com/Torea-L/D3U). The optional LoRA and alternative normalization arguments in `runner.py` are disabled in all eight presets. `main.py` is a compatibility entry point for older commands, and `cond_model_main.py` handles auxiliary point models.
 
 ## Outputs
 
-Checkpoints, generated trajectories, metrics, logs, datasets, and runtime caches are excluded from version control by default.
+The runner prints MSE, MAE, CRPS and CRPS_sum. Adapter and diffusion checkpoints are saved under `./checkpoints/`. The files `pred.npy` and `true.npy` under `../test_results/` contain sums across variables. Archive the checkpoints and results before repeating a dataset with another seed because the default paths are reused.
